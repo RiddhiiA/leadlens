@@ -195,8 +195,67 @@ class OSMProvider:
                             f"Try again in a few minutes, or switch to demo data. Details: {last_err}")
 
     def search_area(self, category, bbox):
-        """Whole city in ONE request. Also remembers suburb names for naming grid cells."""
-        return self._overpass(category, bbox, timeout=120)
+        """Whole city in ONE request. Also remembers suburb names for naming grid cells.
+
+        If every Overpass server fails (busy, broken, or blocking cloud servers), fall back to
+        Nominatim, OpenStreetMap's place search, which searches the city area by area.
+        """
+        try:
+            return self._overpass(category, bbox, timeout=120)
+        except ProviderError as overpass_err:
+            log.warning("Overpass unavailable, using Nominatim fallback: %s", overpass_err)
+            try:
+                places = self._nominatim_search(category, bbox)
+            except requests.RequestException as e:
+                raise ProviderError(f"{overpass_err} Nominatim fallback also failed: {str(e)[:120]}")
+            self.used_fallback = True
+            return places
+
+    NOMINATIM_SPLIT = 4  # 4 x 4 = 16 boxes, about 20 seconds per category tag at 1 request per second
+
+    def _nominatim_search(self, category, bbox):
+        """Search POIs of this category inside the city, box by box (Nominatim returns at most 40 per request)."""
+        s, w, n, e = bbox
+        k = self.NOMINATIM_SPLIT
+        dlat, dlng = (n - s) / k, (e - w) / k
+        wanted = set(CATEGORIES[category]["osm"])
+        found = {}
+        phrases = dict.fromkeys(v.replace("_", " ") for _, v in CATEGORIES[category]["osm"])  # e.g. "dentist" once
+        for phrase in phrases:
+            for i in range(k):
+                for j in range(k):
+                    bs, bw = s + i * dlat, w + j * dlng
+                    rows = self._nominatim("search", {
+                        "q": phrase, "viewbox": f"{bw},{bs + dlat},{bw + dlng},{bs}", "bounded": 1,
+                        "limit": 40, "extratags": 1, "addressdetails": 1,
+                        **({"countrycodes": settings.SEARCH_COUNTRY} if settings.SEARCH_COUNTRY else {}),
+                    })
+                    for row in rows:
+                        if (row.get("category"), row.get("type")) not in wanted:
+                            continue
+                        p = self._parse_nominatim(row)
+                        if p:
+                            found[p["osm_id"]] = p
+        self._last_places = []
+        return list(found.values())
+
+    @staticmethod
+    def _parse_nominatim(row):
+        t = row.get("extratags") or {}
+        a = row.get("address") or {}
+        name = row.get("name") or t.get("name")
+        if not name or not row.get("osm_type"):
+            return None
+        addr = ", ".join(x for x in [a.get("house_number"), a.get("road"), a.get("suburb") or a.get("neighbourhood"),
+                                     a.get("city") or a.get("town"), a.get("postcode")] if x)
+        return empty_place(
+            name=name.strip(), lat=float(row["lat"]), lng=float(row["lon"]),
+            phone=(t.get("phone") or t.get("contact:phone") or t.get("mobile") or t.get("contact:mobile") or "").split(";")[0].strip(),
+            website=(t.get("website") or t.get("contact:website") or t.get("url") or "").split(";")[0].strip(),
+            email=(t.get("email") or t.get("contact:email") or "").split(";")[0].strip(),
+            address=addr, locality=a.get("suburb") or a.get("neighbourhood") or "",
+            osm_id=f"{row['osm_type'][0]}{row['osm_id']}", source="osm",
+        )
 
     def search_cell(self, category, bbox):
         return self._overpass(category, bbox)

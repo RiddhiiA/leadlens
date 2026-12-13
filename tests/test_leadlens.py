@@ -554,3 +554,22 @@ class OverpassFallbackTests(TestCase):
         self.assertIn("busy", msg)
         self.assertIn("Too many requests", msg)
         self.assertNotIn("Expecting value", msg)
+
+
+class NominatimFallbackTests(TestCase):
+    def test_falls_back_to_nominatim_when_overpass_fails(self):
+        from prospecting.services.providers import ProviderError
+        p = OSMProvider()
+        p.NOMINATIM_SPLIT = 1
+        row = {"osm_type": "node", "osm_id": 42, "lat": "19.11", "lon": "72.91", "category": "amenity", "type": "dentist",
+               "name": "Bright Smile Dental", "extratags": {"phone": "+91 98200 11111", "website": "http://brightsmile.in"},
+               "address": {"suburb": "Andheri", "city": "Mumbai"}}
+        other = {**row, "osm_id": 43, "type": "pharmacy", "name": "Not A Dentist"}
+        with mock.patch.object(p, "_overpass", side_effect=ProviderError("all busy")), \
+             mock.patch.object(p, "_nominatim", return_value=[row, other]) as nom:
+            out = p.search_area("dental", (19.0, 72.8, 19.2, 73.0))
+        self.assertEqual(nom.call_count, 1)  # "dentist" searched once even though two OSM tags map to it
+        self.assertEqual([x["name"] for x in out], ["Bright Smile Dental"])
+        self.assertEqual(out[0]["website"], "http://brightsmile.in")
+        self.assertEqual(out[0]["locality"], "Andheri")
+        self.assertEqual(out[0]["osm_id"], "n42")
