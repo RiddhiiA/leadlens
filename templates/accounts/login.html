@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Sign in{% endblock %}
+{% block body %}<div class="auth"><div class="card">
+  <div class="brand" style="margin-bottom:14px"><span class="brand-mark" aria-hidden="true"><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i class="on"></i></span>LeadLens</div>
+  <h1>Sign in</h1><p class="sub">Find local businesses that need a better website, and track every lead to a deal.</p>
+  <form method="post">{% csrf_token %}
+    {% if form.non_field_errors %}<div class="err-box">Wrong username or password. Check both and try again.</div>{% endif %}
+    <label class="field">Username<input name="username" autocomplete="username" required autofocus value="{{ form.username.value|default:'' }}"></label>
+    <label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+  <p class="hint">New company? <a href="{% url 'signup' %}">Create a workspace</a></p>
+</div></div>{% endblock %}

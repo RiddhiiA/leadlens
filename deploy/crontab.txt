@@ -1,0 +1,2 @@
+# crontab -e   (re-check websites weekly: builds the history you'll analyse in Sem 3)
+0 3 * * 0 cd /home/ubuntu/leadlens && ./venv/bin/python manage.py recheck_websites --days 7 >> /home/ubuntu/recheck.log 2>&1

@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}Create workspace{% endblock %}
+{% block body %}<div class="auth"><div class="card">
+  <h1>Create your workspace</h1><p class="sub">You’ll be the admin. Add your sales team after signing up.</p>
+  <form method="post">{% csrf_token %}
+    {% for f in form %}<label class="field">{{ f.label }}{{ f }}{% if f.errors %}<ul class="errorlist">{% for e in f.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}</label>{% endfor %}
+    <button class="btn primary" type="submit">Create workspace</button>
+  </form>
+  <p class="hint">Already have an account? <a href="{% url 'login' %}">Sign in</a></p>
+</div></div>{% endblock %}

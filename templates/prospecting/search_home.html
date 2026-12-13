@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Find leads{% endblock %}
+{% block heading %}Find leads{% endblock %}{% block sub %}Search a business type across a whole city, then keep the ones that need a better website.{% endblock %}
+{% block topright %}<span class="badge mode">{% if provider == "demo" %}Demo data mode{% else %}Live: OpenStreetMap{% if google %} + Google Places{% endif %}{% endif %}</span>{% endblock %}
+{% block content %}
+<div class="card">
+  <form class="search-form" method="post">{% csrf_token %}
+    <label class="field">What kind of business?<select name="category">{% for v, l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">Where?<input name="city" list="cities" value="Mumbai" required placeholder="City, area or landmark"><datalist id="cities">{% for c in cities %}<option value="{{ c }}">{% endfor %}</datalist></label>
+    <label class="field" style="flex:0 1 200px;min-width:170px">How far around it?<select name="radius">
+      <option value="auto">Automatic</option><option value="1">1 km around it</option><option value="2">2 km around it</option>
+      <option value="5">5 km around it</option><option value="exact">Exact boundary only</option></select></label>
+    <button class="btn primary">Find businesses</button>
+  </form>
+  <p class="hint">Splits the city into {{ grid }} small areas, searches each one, merges duplicates, then checks every business’s website for HTTPS and mobile support. For an area or landmark, add the suburb or city so the map picks the right place, for example “Thakur Complex, Kandivali East”. Automatic searches 2 km around small places and the whole boundary of cities.</p>
+</div>
+<div class="card" style="margin-top:16px"><h2>Recent searches</h2>
+{% if jobs %}<div class="tablewrap" style="border:0"><table><thead><tr><th>Search</th><th>Status</th><th>Found</th><th>Run by</th><th>When</th></tr></thead><tbody>
+{% for j in jobs %}<tr class="click" onclick="location='{% url 'search_job' j.pk %}'"><td><b>{{ j }}</b>{% if j.area_label %}<div class="sub">{{ j.area_label|truncatechars:70 }}</div>{% endif %}</td>
+  <td><span class="badge {% if j.status == 'done' %}ok{% elif j.status == 'failed' %}opp{% else %}pending{% endif %}">{{ j.get_status_display }}</span></td>
+  <td>{{ j.businesses.count }}</td><td>{{ j.created_by|default:"" }}</td><td class="sub">{{ j.created_at|timesince }} ago</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<div class="empty"><h3>No searches yet</h3><p>Try “Real estate agents” in Mumbai.</p></div>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}LeadLens{% endblock %} · LeadLens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+{% block body %}
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i class="on"></i></span>LeadLens</div>
+    <div class="org">{{ request.user.organization.name }}</div>
+    <nav id="nav" aria-label="Main">
+      {% for key, label, url, on in nav_items %}
+        <a class="nav-item {% if on %}on{% endif %}" href="{{ url }}">{{ label }}{% if key == "leads" %}<span class="count">{{ nav_lead_count }}</span>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    <div class="who">
+      <div class="who-card"><span class="av">{{ request.user.initials }}</span><div>{{ request.user.display_name }}<div class="role">{{ request.user.get_role_display }}</div></div></div>
+      <span class="sub">Business data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn sm" type="submit">Sign out</button></form>
+    </div>
+  </aside>
+  <main>
+    <div class="top"><div><h1>{% block heading %}{% endblock %}</h1><p>{% block sub %}{% endblock %}</p></div>{% block topright %}{% endblock %}</div>
+    {% if messages %}<ul class="flash">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+{% endblock %}
+<script>
+function toast(msg){const t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600);}
+function csrf(){return document.cookie.split('; ').find(c=>c.startsWith('csrftoken='))?.split('=')[1]||'';}
+</script>
+{% block scripts %}{% endblock %}
+</body></html>

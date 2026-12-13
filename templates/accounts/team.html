@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block title %}Team{% endblock %}
+{% block heading %}Team & territories{% endblock %}
+{% block sub %}Who is on the team, and which salesperson owns each area for “assign by territory.”{% endblock %}
+{% block content %}
+<div class="grid2">
+  <div class="card"><h2>Team</h2>
+    <div class="tablewrap" style="border:0"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th></tr></thead><tbody>
+    {% for m in members %}<tr><td><span class="av">{{ m.initials }}</span> {{ m.display_name }}</td><td>{{ m.get_role_display }}</td><td class="sub">{{ m.email }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+  {% if form %}<div class="card"><h2>Add a team member</h2>
+    <form method="post" action="{% url 'add_member' %}" class="stack" style="gap:10px">{% csrf_token %}
+      <div class="form-grid">{% for f in form %}<label class="field">{{ f.label }}{{ f }}</label>{% endfor %}</div>
+      <p class="helptext">{{ form.password.help_text }}</p>
+      <div><button class="btn primary">Add member</button></div>
+    </form></div>{% endif %}
+</div>
+<div class="card" style="margin-top:16px"><h2>Territories</h2>
+  {% if cities %}
+  <div class="toolbar" style="margin-top:0">{% for c in cities %}<a class="btn sm {% if c == city %}primary{% endif %}" href="?city={{ c|urlencode }}">{{ c }}</a>{% endfor %}</div>
+  <div class="tablewrap"><table><thead><tr><th>Area</th><th>Owner</th></tr></thead><tbody>
+  {% for t in territories %}<tr><td>{{ t.locality }}</td><td>
+    {% if request.user.is_manager %}
+    <form method="post" action="{% url 'set_territory_owner' t.pk %}" class="inline">{% csrf_token %}
+      <select class="inp" name="owner" onchange="this.form.submit()" aria-label="Owner of {{ t.locality }}">
+        <option value="">Nobody (round-robin)</option>
+        {% for e in executives %}<option value="{{ e.pk }}" {% if t.owner_id == e.pk %}selected{% endif %}>{{ e.display_name }}</option>{% endfor %}
+      </select></form>
+    {% else %}{{ t.owner|default:"Nobody" }}{% endif %}
+  </td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty"><h3>No territories yet</h3><p>Areas are created automatically the first time you assign leads by territory. You can then change who owns each one here.</p></div>{% endif %}
+</div>
+{% endblock %}

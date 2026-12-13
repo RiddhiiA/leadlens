@@ -1,0 +1,14 @@
+# /etc/systemd/system/leadlens-web.service
+[Unit]
+Description=LeadLens web (gunicorn)
+After=network.target postgresql.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/leadlens
+EnvironmentFile=/home/ubuntu/leadlens/.env
+ExecStart=/home/ubuntu/leadlens/venv/bin/gunicorn leadlens.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 60
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

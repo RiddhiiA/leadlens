@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% load ll %}{% block title %}Dashboard{% endblock %}
+{% block heading %}{% if request.user.is_manager %}Team dashboard{% else %}My dashboard{% endif %}{% endblock %}
+{% block sub %}{% if request.user.is_manager %}How the whole team is doing today.{% else %}Your leads and what needs doing today.{% endif %}{% endblock %}
+{% block content %}
+<div class="kpis">
+  <div class="kpi"><div class="n">{{ open_count }}</div><div class="l">Open leads</div></div>
+  <div class="kpi"><div class="n">{{ won }}</div><div class="l">Clients won</div></div>
+  <div class="kpi"><div class="n">{{ win_rate }}%</div><div class="l">Win rate on closed leads</div></div>
+  <div class="kpi"><div class="n">{{ pipeline_value|inr }}</div><div class="l">Open pipeline value</div></div>
+  <div class="kpi"><div class="n" {% if overdue_count %}style="color:var(--bad)"{% endif %}>{{ overdue_count }}</div><div class="l">Overdue follow-ups</div></div>
+</div>
+<div class="grid2">
+  {% if team %}<div class="card wide"><h2>Team performance</h2><div class="tablewrap" style="border:0"><table>
+    <thead><tr><th>Salesperson</th><th>Open</th><th>Won</th><th>Win rate</th><th>Avg first contact</th></tr></thead><tbody>
+    {% for t in team %}<tr><td><span class="av">{{ t.rep.initials }}</span> {{ t.rep.display_name }}</td><td>{{ t.open }}</td><td>{{ t.won }}</td><td>{{ t.rate }}%</td><td>{{ t.avg_fc|hours }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="sub">Add executives on the Team page to see their numbers.</td></tr>{% endfor %}
+    </tbody></table></div></div>{% endif %}
+  <div class="card"><h2>Pipeline by stage</h2><div class="bars">
+    {% for label, n, pct in stage_rows %}<div class="bar"><span>{{ label }}</span><div class="track"><div class="fill" style="width:{{ pct|floatformat:0 }}%"></div></div><span class="v">{{ n }}</span></div>{% endfor %}
+  </div></div>
+  <div class="card"><h2>Overdue follow-ups</h2>
+    {% if overdue %}<div class="stack" style="gap:8px">{% for l in overdue %}
+      <a class="linkrow" href="{% url 'lead_detail' l.pk %}"><span>{{ l.business.name }}<span class="sub"> · {{ l.assigned_to|default:"Unassigned" }}</span></span><span class="overdue">{{ l.follow_up_at|ago }}</span></a>{% endfor %}</div>
+    {% else %}<p class="sub">Nothing overdue. Nice.</p>{% endif %}
+  </div>
+  <div class="card"><h2>Due today</h2>
+    {% if due_today %}<div class="stack" style="gap:8px">{% for l in due_today %}<a class="linkrow" href="{% url 'lead_detail' l.pk %}"><span>{{ l.business.name }}</span><span class="sub">{{ l.assigned_to|default:"Unassigned" }}</span></a>{% endfor %}</div>
+    {% else %}<p class="sub">No follow-ups scheduled for today.</p>{% endif %}
+  </div>
+</div>
+{% if not open_count and not won and request.user.is_manager %}
+<div class="card empty" style="margin-top:16px"><h3>Start by finding businesses</h3><p>Search a business type in a city, then add the ones with weak websites to the CRM.</p><a class="btn primary" href="{% url 'search_home' %}">Find leads</a></div>{% endif %}
+{% endblock %}

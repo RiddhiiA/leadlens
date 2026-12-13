@@ -1,0 +1,74 @@
+{% extends "base.html" %}{% load ll %}{% block title %}{{ b.name }}{% endblock %}
+{% block heading %}{{ b.name }}{% endblock %}
+{% block sub %}{{ category_name }} in {{ b.locality|default:b.city }}. {% stage_badge lead %} {% web_badge b %}{% endblock %}
+{% block topright %}<a class="btn" href="{% url 'lead_list' %}">Back to leads</a>{% endblock %}
+{% block content %}
+<div class="grid2">
+  <div class="stack">
+    <div class="card"><h2>Business</h2>
+      <dl class="facts">
+        <dt>Phone</dt><dd>{% if b.phone %}<a href="tel:{{ b.phone }}">{{ b.phone }}</a> · <a href="https://wa.me/{{ b.phone|cut:' '|cut:'+'|cut:'-' }}" target="_blank" rel="noopener">WhatsApp</a>{% else %}<span class="sub">Not listed</span>{% endif %}</dd>
+        <dt>Email</dt><dd>{% if b.email %}<a href="mailto:{{ b.email }}">{{ b.email }}</a>{% else %}<span class="sub">Not listed</span>{% endif %}</dd>
+        <dt>Website</dt><dd>{% if b.website %}<a href="{{ b.website }}" target="_blank" rel="noopener">{{ b.website|truncatechars:40 }}</a>{% else %}<span class="sub">None</span>{% endif %}</dd>
+        <dt>Address</dt><dd>{{ b.address|default:"—" }}</dd>
+        <dt>Area</dt><dd>{{ b.locality|default:"—" }}, {{ b.city }}</dd>
+        {% if b.rating %}<dt>Rating</dt><dd>{{ b.rating }} ({{ b.review_count }} reviews)</dd>{% endif %}
+        {% if b.lat %}<dt>Map</dt><dd><a href="https://www.openstreetmap.org/?mlat={{ b.lat }}&mlon={{ b.lng }}#map=18/{{ b.lat }}/{{ b.lng }}" target="_blank" rel="noopener">Open in map</a></dd>{% endif %}
+        <dt>Source</dt><dd>{{ b.source_label }}</dd>
+        <dt>Salesperson</dt><dd>{{ lead.assigned_to|default:"Unassigned" }}</dd>
+      </dl>
+    </div>
+
+    <div class="card"><h2>Update lead</h2>
+      <form method="post" action="{% url 'lead_update' lead.pk %}" class="stack" style="gap:10px">{% csrf_token %}
+        <div class="row2">
+          <label class="field">Stage{{ update_form.stage }}</label>
+          <label class="field">Deal value (₹){{ update_form.value }}</label>
+        </div>
+        <div class="row2">
+          <label class="field">Follow-up date{{ update_form.follow_up }}</label>
+          <label class="field">Reason, if lost{{ update_form.lost_reason }}</label>
+        </div>
+        <div><button class="btn primary">Save changes</button></div>
+      </form>
+      {% if request.user.is_manager %}
+      <form method="post" action="{% url 'lead_reassign' lead.pk %}" class="toolbar">{% csrf_token %}
+        <label class="field" style="flex:1">Reassign to<select name="rep">{% for r in reps %}<option value="{{ r.pk }}" {% if lead.assigned_to_id == r.pk %}selected{% endif %}>{{ r.display_name }}</option>{% endfor %}</select></label>
+        <button class="btn" style="align-self:flex-end">Reassign</button>
+      </form>{% endif %}
+    </div>
+
+    <div class="card"><h2>Website checks</h2>
+      {% if web_checks %}<div class="tablewrap" style="border:0"><table class="history"><thead><tr><th>When</th><th>Result</th><th>HTTPS</th><th>Mobile</th><th>Load</th></tr></thead><tbody>
+      {% for c in web_checks %}<tr><td>{{ c.checked_at|date:"d M" }}</td><td>{{ c.get_status_display }}</td>
+        <td>{% if c.url %}{% if c.ssl_valid %}<span class="pass">Yes</span>{% else %}<span class="fail">No</span>{% endif %}{% else %}–{% endif %}</td>
+        <td>{% if c.reachable %}{% if c.mobile_viewport %}<span class="pass">Yes</span>{% else %}<span class="fail">No</span>{% endif %}{% else %}–{% endif %}</td>
+        <td>{% if c.response_ms %}{{ c.response_ms }} ms{% else %}–{% endif %}</td></tr>
+        {% if c.error %}<tr><td colspan="5" class="sub mono">{{ c.error|truncatechars:120 }}</td></tr>{% endif %}{% endfor %}
+      </tbody></table></div>{% else %}<p class="sub">Not checked yet.</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card"><h2>Log an activity</h2>
+      <form method="post" action="{% url 'lead_log' lead.pk %}" class="stack" style="gap:10px">{% csrf_token %}
+        <div class="row2"><label class="field">Type{{ activity_form.type }}</label><label class="field">Outcome{{ activity_form.outcome }}</label></div>
+        <label class="field">Notes<textarea name="text" class="inp" rows="3" placeholder="What happened? What did they say?"></textarea></label>
+        <div><button class="btn primary">Log activity</button></div>
+      </form>
+    </div>
+    <div class="card"><h2>Timeline</h2>
+      <ul class="timeline">
+      {% for a in activities %}<li><span class="av">{{ a.user.initials|default:"·" }}</span><div>
+        <div>{% if a.text %}{{ a.text }}{% else %}{{ a.get_type_display }}{% endif %}{% if a.outcome %} <span class="badge stage">{{ a.get_outcome_display|default:a.outcome }}</span>{% endif %}</div>
+        <div class="ty">{{ a.get_type_display }} by {{ a.user|default:"System" }}, {{ a.created_at|timesince }} ago</div></div></li>
+      {% empty %}<li class="sub">No activity yet.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card"><h2>Assignment history</h2>
+      {% if assignments %}<ul class="timeline">{% for a in assignments %}<li><span class="av">{{ a.assigned_to.initials }}</span><div>{{ a.assigned_to }} <span class="sub">({{ a.get_method_display }})</span><div class="ty">by {{ a.assigned_by|default:"System" }}, {{ a.created_at|date:"d M Y, H:i" }}</div></div></li>{% endfor %}</ul>
+      {% else %}<p class="sub">Never assigned.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

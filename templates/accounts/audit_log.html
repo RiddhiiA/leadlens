@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block title %}Audit log{% endblock %}
+{% block heading %}Audit log{% endblock %}{% block sub %}Every sign-in, search, assignment, stage change and export in this workspace.{% endblock %}
+{% block content %}
+<div class="tablewrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>IP address</th></tr></thead><tbody>
+{% for l in logs %}<tr><td class="sub">{{ l.created_at|date:"d M, H:i" }}</td><td>{{ l.user|default:"System" }}</td><td>{{ l.action }}</td><td>{{ l.detail }}</td><td class="mono">{{ l.ip_address|default:"" }}</td></tr>
+{% empty %}<tr><td colspan="5" class="empty">Nothing recorded yet.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

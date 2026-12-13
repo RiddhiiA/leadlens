@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% load ll %}{% block title %}Leads{% endblock %}
+{% block heading %}{% if request.user.is_manager %}Leads{% else %}My leads{% endif %}{% endblock %}
+{% block sub %}{{ total }} lead{{ total|pluralize }}{% if f.q or f.stage or f.rep or f.web %} match these filters{% endif %}.{% endblock %}
+{% block content %}
+<form class="toolbar" style="margin-top:0" method="get">
+  <input class="inp" name="q" placeholder="Search name, area or phone" value="{{ f.q }}" aria-label="Search leads" style="min-width:200px">
+  <select class="inp" name="stage" aria-label="Stage" onchange="this.form.submit()"><option value="">All stages</option>{% for v, l in stages %}<option value="{{ v }}" {% if f.stage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select class="inp" name="web" aria-label="Website" onchange="this.form.submit()"><option value="">Any website</option>{% for v, l in web_choices %}<option value="{{ v }}" {% if f.web == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  {% if request.user.is_manager %}<select class="inp" name="rep" aria-label="Salesperson" onchange="this.form.submit()"><option value="">Everyone</option><option value="none" {% if f.rep == "none" %}selected{% endif %}>Unassigned</option>{% for r in reps %}<option value="{{ r.pk }}" {% if f.rep == r.pk|stringformat:"s" %}selected{% endif %}>{{ r.display_name }}</option>{% endfor %}</select>{% endif %}
+  <select class="inp" name="sort" aria-label="Sort" onchange="this.form.submit()">
+    <option value="">Newest first</option><option value="due" {% if f.sort == "due" %}selected{% endif %}>Follow-up due</option>
+    <option value="value" {% if f.sort == "value" %}selected{% endif %}>Highest value</option><option value="name" {% if f.sort == "name" %}selected{% endif %}>Name</option></select>
+  <button class="btn">Search</button>
+  <span class="grow"></span>
+  <button class="btn" name="export" value="csv">Export CSV</button>
+</form>
+<form method="post" action="{% url 'bulk_reassign' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+{% if request.user.is_manager %}<div class="toolbar" style="margin-top:0"><span class="grow"></span><span class="sub" id="selCount">0 selected</span>
+  <select class="inp" name="rep" aria-label="Reassign to">{% for r in reps %}<option value="{{ r.pk }}">{{ r.display_name }}</option>{% endfor %}</select>
+  <button class="btn" id="bulkBtn" disabled>Reassign</button></div>{% endif %}
+<div class="tablewrap"><table><thead><tr>{% if request.user.is_manager %}<th><input type="checkbox" id="selAll" aria-label="Select all"></th>{% endif %}<th>Business</th><th>Area</th><th>Website</th><th>Stage</th><th>Salesperson</th><th>Value</th><th>Follow-up</th></tr></thead><tbody>
+{% for l in leads %}<tr class="click" data-href="{% url 'lead_detail' l.pk %}">
+  {% if request.user.is_manager %}<td><input type="checkbox" name="lead" value="{{ l.pk }}" class="lsel" aria-label="Select {{ l.business.name }}"></td>{% endif %}
+  <td><b>{{ l.business.name }}</b><div class="sub">{{ l.business.get_category_display }}</div></td><td>{{ l.business.locality }}</td>
+  <td>{% web_badge l.business %}</td><td>{% stage_badge l %}</td><td>{{ l.assigned_to|default:"Unassigned" }}</td><td>{{ l.value|inr }}</td><td>{{ l|followup }}</td></tr>
+{% empty %}<tr><td colspan="8"><div class="empty"><h3>No leads here yet</h3><p>{% if request.user.is_manager %}Run a search and add businesses to the CRM.{% else %}Leads assigned to you will appear here.{% endif %}</p></div></td></tr>{% endfor %}
+</tbody></table></div></form>
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll('tr.click').forEach(r=>r.addEventListener('click',e=>{ if(e.target.closest('input,a,button,label')) return; location=r.dataset.href; }));
+const boxes=[...document.querySelectorAll('.lsel')], btn=document.getElementById('bulkBtn'), cnt=document.getElementById('selCount');
+function upd(){ const n=boxes.filter(b=>b.checked).length; if(btn){btn.disabled=!n; cnt.textContent=n+' selected';} }
+boxes.forEach(b=>b.addEventListener('change',upd));
+document.getElementById('selAll')?.addEventListener('change',e=>{boxes.forEach(b=>b.checked=e.target.checked); upd();});
+</script>{% endblock %}

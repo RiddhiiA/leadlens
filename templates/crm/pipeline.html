@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% load ll %}{% block title %}Pipeline{% endblock %}
+{% block heading %}Pipeline{% endblock %}{% block sub %}Drag a card to another column to change its stage. Click a card to open it.{% endblock %}
+{% block content %}
+<div class="kanban">
+{% for c in cols %}<div class="col" data-stage="{{ c.stage.value }}"><h3><span>{{ c.stage.label }}</span><span class="count">{{ c.count }}</span></h3>
+  <div class="sub" style="margin:-4px 0 8px">{{ c.total|inr }}</div>
+  {% for l in c.leads %}<div class="kcard" draggable="true" data-id="{{ l.pk }}"><a href="{% url 'lead_detail' l.pk %}"><div class="nm">{{ l.business.name }}</div>
+    <div class="sub">{{ l.business.locality }}, {{ l.value|inr }}</div>
+    <div class="row">{% web_badge l.business %}<span class="av" title="{{ l.assigned_to|default:'Unassigned' }}">{{ l.assigned_to.initials|default:"–" }}</span></div></a></div>{% endfor %}
+  {% if c.count > 40 %}<p class="sub">+{{ c.count|add:"-40" }} more in Leads</p>{% endif %}
+</div>{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll('.kcard').forEach(c=>c.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',c.dataset.id)));
+document.querySelectorAll('.col').forEach(col=>{
+  col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('over');});
+  col.addEventListener('dragleave',()=>col.classList.remove('over'));
+  col.addEventListener('drop',async e=>{
+    e.preventDefault(); col.classList.remove('over');
+    const id=e.dataTransfer.getData('text/plain'), card=document.querySelector(`.kcard[data-id="${id}"]`);
+    if(!card || card.parentElement===col) return;
+    const r=await fetch("{% url 'pipeline_move' %}",{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify({lead:id,stage:col.dataset.stage})});
+    const d=await r.json();
+    if(d.ok){ toast(d.message); setTimeout(()=>location.reload(),700); } else toast(d.error||'Could not move that lead.');
+  });
+});
+</script>{% endblock %}

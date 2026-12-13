@@ -1,0 +1,15 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("leads/", views.lead_list, name="lead_list"),
+    path("leads/bulk-reassign/", views.bulk_reassign, name="bulk_reassign"),
+    path("leads/<int:pk>/", views.lead_detail, name="lead_detail"),
+    path("leads/<int:pk>/update/", views.lead_update, name="lead_update"),
+    path("leads/<int:pk>/log/", views.lead_log, name="lead_log"),
+    path("leads/<int:pk>/reassign/", views.lead_reassign, name="lead_reassign"),
+    path("pipeline/", views.pipeline, name="pipeline"),
+    path("pipeline/move/", views.pipeline_move, name="pipeline_move"),
+]

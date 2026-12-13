@@ -1,0 +1,101 @@
+{% extends "base.html" %}{% block title %}{{ job }}{% endblock %}
+{% block heading %}{{ job.get_category_display }} in {{ job.city }}{% endblock %}
+{% block sub %}<span id="jobStatus">{{ job.get_status_display }}</span>.{% if job.area_label %} Searched: <b>{{ job.area_label }}</b>, {{ job.area_size }}{% if job.radius_km %} ({{ job.radius_km|floatformat:0 }} km around it){% endif %}. <a href="{{ job.map_url }}" target="_blank" rel="noopener">View searched area on map</a>{% endif %}{% endblock %}
+{% block topright %}<a class="btn" href="{% url 'search_home' %}">New search</a>{% endblock %}
+{% block content %}
+<div class="scan" style="margin-top:0">
+  <div class="card"><h3>Search grid</h3>
+    <div class="cells" id="cells" style="grid-template-columns:repeat({{ cols }},1fr)" aria-label="Search grid">
+      {% for c in job.cells %}<div class="cell {{ c.state }} {% if c.n >= 6 %}hot{% endif %}" title="{{ c.locality }}: {{ c.n }} found"><span>{{ c.locality|truncatechars:10 }}</span><b>{% if c.state != 'wait' %}{{ c.n }}{% endif %}</b></div>
+      {% empty %}{% for i in "x"|rjust:cells_total %}<div class="cell wait"><span></span><b></b></div>{% endfor %}{% endfor %}
+    </div>
+    <p class="sub" style="margin:8px 0 0" id="gridNote">{% if job.status == 'checking' %}All {{ cells_total }} areas searched. Checking {{ stats.pending }} websites…{% elif job.is_active %}Scanning area {{ cells_done|add:1 }} of {{ cells_total }}{% else %}All {{ cells_total }} areas searched{% endif %}</p>
+    {% if job.error %}<div class="err-box">{{ job.error }}</div>{% endif %}
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="n" id="sFound">{{ stats.found }}</div><div class="l">Businesses found</div></div>
+    <div class="stat"><div class="n" id="sDupes">{{ stats.dupes }}</div><div class="l">Duplicates merged</div></div>
+    <div class="stat opp"><div class="n" id="sNoweb">{{ stats.noweb }}</div><div class="l">No website at all</div></div>
+    <div class="stat opp"><div class="n" id="sGaps">{{ stats.gaps }}</div><div class="l">No or weak website</div></div>
+  </div>
+</div>
+
+{% if job.results_ready %}
+{% if job.status == "checking" %}<p class="hint" id="checkNote">Checking websites… You can already select and add businesses; the Website column fills in as each check finishes.</p>{% endif %}
+<form class="toolbar" method="get">
+  <input type="hidden" name="gap" value="0">
+  <label class="chk"><input type="checkbox" name="gap" value="1" {% if gap == "1" %}checked{% endif %} onchange="this.form.submit()"> Only no or weak website</label>
+  <label class="chk"><input type="checkbox" name="phone" value="1" {% if phone == "1" %}checked{% endif %} onchange="this.form.submit()"> Has phone</label>
+  <span class="grow"></span><a class="btn" href="{% url 'export_job' job.pk %}">Export CSV</a>
+</form>
+<form method="post" action="{% url 'add_to_crm' job.pk %}">{% csrf_token %}
+  <input type="hidden" name="gap" value="{{ gap }}"><input type="hidden" name="phone" value="{{ phone }}">
+  <div class="toolbar" style="margin-top:0"><span class="grow"></span><span class="sub" id="selCount">0 selected</span>
+    <select class="inp" name="method" aria-label="Assignment method">
+      <option value="territory" selected>Assign by territory</option><option value="roundrobin">Assign round-robin</option>
+      <option value="load">Assign to lowest workload</option><option value="none">Leave unassigned</option>
+      {% for r in reps %}<option value="rep:{{ r.pk }}">Assign to {{ r.display_name }}</option>{% endfor %}
+    </select>
+    <button class="btn primary" id="addBtn" disabled>Add to CRM</button>
+  </div>
+  <div class="tablewrap"><table><thead><tr><th><input type="checkbox" id="selAll" aria-label="Select all"></th><th>Business</th><th>Area</th><th>Phone</th><th>Website</th><th>Rating</th><th>Source</th></tr></thead><tbody>
+  {% for b in rows %}<tr>
+    <td>{% if b.pk in in_crm %}<span class="badge ok">In CRM</span>{% else %}<input type="checkbox" name="biz" value="{{ b.pk }}" class="bsel" aria-label="Select {{ b.name }}">{% endif %}</td>
+    <td><b>{{ b.name }}</b>{% if b.website %}<div class="sub">{{ b.website|truncatechars:40 }}</div>{% endif %}</td><td>{{ b.locality }}</td>
+    <td>{% if b.phone %}{{ b.phone }}{% else %}<span class="sub">Not listed</span>{% endif %}</td>
+    <td><span class="badge {{ b.web_css }}" data-biz="{{ b.pk }}" {% if b.web_status == "pending" %}data-pending="1"{% endif %}>{{ b.get_web_status_display }}</span></td>
+    <td>{% if b.rating %}{{ b.rating }} <span class="sub">({{ b.review_count }})</span>{% else %}<span class="sub">–</span>{% endif %}</td><td class="sub">{{ b.source_label }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="empty">No businesses match these filters.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if row_total > 300 %}<p class="sub">Showing 300 of {{ row_total }}. Export to see all.</p>{% endif %}
+</form>
+{% else %}
+<div class="empty"><h3>Searching…</h3><p>The list appears here as soon as the map search finishes. You can leave this page; the search keeps running.</p></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+const boxes=[...document.querySelectorAll('.bsel')], btn=document.getElementById('addBtn'), cnt=document.getElementById('selCount');
+function upd(){ const n=boxes.filter(b=>b.checked).length; if(btn){btn.disabled=!n; cnt.textContent=n+' selected';} }
+boxes.forEach(b=>b.addEventListener('change',upd));
+document.getElementById('selAll')?.addEventListener('change',e=>{boxes.forEach(b=>b.checked=e.target.checked); upd();});
+{% if job.status == "checking" %}
+async function pollBadges(){
+  const pend=[...document.querySelectorAll('[data-pending]')];
+  if(!pend.length){ const n=document.getElementById('checkNote'); if(n) n.textContent='All websites on this page are checked.'; return; }
+  try{
+    const d=await (await fetch("{% url 'web_statuses' job.pk %}?ids="+pend.map(e=>e.dataset.biz).join(','))).json();
+    pend.forEach(el=>{ const r=d.statuses[el.dataset.biz]; if(r && r.status!=='pending'){ el.className='badge '+r.css; el.textContent=r.label; el.removeAttribute('data-pending'); } });
+    const n=document.getElementById('checkNote');
+    if(n && d.pending) n.textContent=`Checking ${d.pending} websites… You can already select and add businesses; the Website column fills in as each check finishes.`;
+    if(!d.active && !d.pending){ if(n) n.textContent='All websites checked.'; return; }
+  }catch(e){}
+  setTimeout(pollBadges,2000);
+}
+pollBadges();
+{% endif %}
+{% if job.is_active %}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function poll(){
+  try{
+    const d=await (await fetch("{% url 'search_job_status' job.pk %}")).json();
+    if(d.cells.length){
+      document.getElementById('cells').innerHTML=d.cells.map(c=>`<div class="cell ${c.state} ${c.n>=6?'hot':''}" title="${esc(c.locality)}: ${c.n} found"><span>${esc((c.locality||'').slice(0,9))}</span><b>${c.state==='wait'?'':c.n}</b></div>`).join('');
+      const done=d.cells.filter(c=>c.state==='done').length;
+      document.getElementById('gridNote').textContent = d.status==='checking' ? `All ${d.cells.length} areas searched. Checking ${d.stats.pending} websites…` : `Scanning area ${Math.min(done+1,d.cells.length)} of ${d.cells.length}`;
+    }
+    document.getElementById('jobStatus').textContent=d.status_label;
+    ['found','dupes','noweb','gaps'].forEach(k=>document.getElementById('s'+k[0].toUpperCase()+k.slice(1)).textContent=d.stats[k]);
+    const rendered = "{{ job.status }}";
+    if((rendered==="queued"||rendered==="running") && d.status!=="queued" && d.status!=="running"){ location.reload(); return; }
+    if(!d.active){
+      const n=document.getElementById('checkNote');
+      if(n) n.textContent = d.status==='done' ? 'All websites checked. Refresh the page to see the final badges.' : (d.error||'Search stopped.');
+      document.getElementById('gridNote').textContent = 'All '+d.cells.length+' areas searched';
+      return;
+    }
+  }catch(e){}
+  setTimeout(poll,1500);
+}
+poll();
+{% endif %}
+</script>{% endblock %}
