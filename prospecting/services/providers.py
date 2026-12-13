@@ -33,7 +33,22 @@ KNOWN_CITIES = {
     "kolkata": [22.45, 88.25, 22.65, 88.45], "jaipur": [26.80, 75.70, 27.00, 75.90],
     "indore": [22.65, 75.78, 22.80, 75.95], "lucknow": [26.75, 80.85, 26.95, 81.05],
 }
-OVERPASS_ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+# Public Overpass servers, tried in order. Each one is free and run by volunteers or companies;
+# any of them can be busy or block cloud servers for a while, so we move on quickly.
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+]
+
+
+def _reason(r):
+    """A short, readable reason from an Overpass error page (they send HTML or plain text)."""
+    import html
+    text = re.sub(r"<[^>]+>", " ", r.text or "")
+    text = re.sub(r"\s+", " ", html.unescape(text)).strip()
+    return f"HTTP {r.status_code}: {text[:160] or 'empty reply'}"
 
 
 class ProviderError(Exception):
@@ -143,24 +158,41 @@ class OSMProvider:
         parts = "".join(f'nwr["{k}"="{v}"]({s},{w},{n},{e});' for k, v in CATEGORIES[category]["osm"])
         parts += f'node["place"~"^(suburb|neighbourhood|quarter|town|village)$"]["name"]({s},{w},{n},{e});'
         query = f"[out:json][timeout:{timeout}];({parts});out center tags;"
-        last_err = None
+        errors = []
         for url in OVERPASS_ENDPOINTS:
-            for attempt in range(3):
+            for attempt in range(2):
                 try:
-                    r = self.http.post(url, data={"data": query}, timeout=timeout + 30)
-                    if r.status_code in (429, 504):
-                        time.sleep(3 * (attempt + 1))
-                        continue
-                    r.raise_for_status()
-                    elements = r.json().get("elements", [])
-                    self._last_places = [(el["tags"]["name"], el["lat"], el["lon"]) for el in elements
-                                         if el.get("type") == "node" and "place" in el.get("tags", {}) and el.get("lat")]
-                    return [p for p in (self._parse(el) for el in elements if "place" not in el.get("tags", {})) if p]
+                    r = self.http.post(url, data={"data": query}, timeout=timeout + 30,
+                                       headers={"Accept": "application/json"})
                 except requests.RequestException as ex:
-                    last_err = ex
-                    time.sleep(2 * (attempt + 1))
-            log.warning("Overpass server %s failed, trying next: %s", url, last_err)
-        raise ProviderError(f"OpenStreetMap search failed: {last_err}")
+                    err = f"{type(ex).__name__}: {str(ex)[:120]}"
+                    time.sleep(2)
+                    continue
+                if r.status_code in (429, 503, 504) and attempt == 0:
+                    err = _reason(r)
+                    time.sleep(5)
+                    continue  # busy: wait once, then retry this server
+                try:
+                    data = r.json() if r.status_code == 200 else None
+                except ValueError:
+                    data = None  # an HTML error page with status 200
+                if data is None:
+                    err = _reason(r)
+                    break  # this server is refusing us; try the next one
+                remark = data.get("remark", "")
+                if "runtime error" in remark or "Query timed out" in remark:
+                    err = f"server said: {remark[:160]}"
+                    break
+                elements = data.get("elements", [])
+                self._last_places = [(el["tags"]["name"], el["lat"], el["lon"]) for el in elements
+                                     if el.get("type") == "node" and "place" in el.get("tags", {}) and el.get("lat")]
+                return [p for p in (self._parse(el) for el in elements if "place" not in el.get("tags", {})) if p]
+            host = url.split("/")[2]
+            errors.append(f"{host} ({err})")
+            log.warning("Overpass server %s failed, trying next: %s", host, err)
+        last_err = "; ".join(errors)
+        raise ProviderError("All OpenStreetMap search servers are busy or refused the request. "
+                            f"Try again in a few minutes, or switch to demo data. Details: {last_err}")
 
     def search_area(self, category, bbox):
         """Whole city in ONE request. Also remembers suburb names for naming grid cells."""

@@ -523,3 +523,34 @@ class SSRFGuardTests(TestCase):
             res = wc.check_url("http://good.example.com/")
         self.assertEqual(get.call_count, 1)
         self.assertIn("Blocked", res["error"])
+
+
+class OverpassFallbackTests(TestCase):
+    def _resp(self, status=200, body=None, text=""):
+        r = mock.Mock(status_code=status, text=text)
+        if body is None:
+            r.json.side_effect = ValueError("Expecting value: line 1 column 1 (char 0)")
+        else:
+            r.json.return_value = body
+        return r
+
+    def test_html_error_page_moves_to_next_server(self):
+        p = OSMProvider()
+        good = {"elements": [{"type": "node", "id": 1, "lat": 19.1, "lon": 72.9,
+                              "tags": {"amenity": "dentist", "name": "Smile Dental"}}]}
+        p.http.post = mock.Mock(side_effect=[self._resp(200, None, "<html><p>rate_limited</p></html>"), self._resp(200, good)])
+        with mock.patch("prospecting.services.providers.time.sleep"):
+            out = p._overpass("dental", (19.0, 72.8, 19.2, 73.0))
+        self.assertEqual(p.http.post.call_count, 2)
+        self.assertEqual(out[0]["name"] if isinstance(out[0], dict) else out[0].name, "Smile Dental")
+
+    def test_all_servers_failing_gives_clear_message(self):
+        from prospecting.services.providers import ProviderError
+        p = OSMProvider()
+        p.http.post = mock.Mock(return_value=self._resp(200, None, "<html><body>Too many requests</body></html>"))
+        with mock.patch("prospecting.services.providers.time.sleep"), self.assertRaises(ProviderError) as cm:
+            p._overpass("dental", (19.0, 72.8, 19.2, 73.0))
+        msg = str(cm.exception)
+        self.assertIn("busy", msg)
+        self.assertIn("Too many requests", msg)
+        self.assertNotIn("Expecting value", msg)
