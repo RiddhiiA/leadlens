@@ -1,0 +1,39 @@
+# Render Blueprint: one free web service + one free PostgreSQL database.
+# In Render: New > Blueprint > pick this GitHub repo. Render asks for GEMINI_API_KEY (optional).
+databases:
+  - name: leadlens-db
+    plan: free
+    databaseName: leadlens
+    user: leadlens
+
+services:
+  - type: web
+    name: leadlens
+    runtime: python
+    plan: free
+    buildCommand: ./build.sh
+    # One worker so searches (run in a background thread) stay in the same process
+    startCommand: gunicorn leadlens.wsgi:application --workers 1 --threads 4 --timeout 120
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: leadlens-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: LEADLENS_PHASE
+        value: "1"
+      - key: SEARCH_PROVIDER
+        value: osm
+      - key: SEARCH_RUNNER
+        value: thread
+      - key: HTTP_USER_AGENT
+        value: "LeadLens/1.0 (MCA capstone project; contact: riddhiagrawal734@gmail.com)"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash

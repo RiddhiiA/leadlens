@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import audit
-from accounts.permissions import manager_required
+from accounts.permissions import phase2, manager_required
 from crm import services as crm
 from crm.models import Lead
 
@@ -107,7 +107,10 @@ def add_to_crm(request, pk):
     job = get_object_or_404(_jobs(request), pk=pk)
     ids = request.POST.getlist("biz")
     businesses = Business.objects.filter(organization=request.user.organization, pk__in=ids)
-    method = request.POST.get("method", "territory")
+    if phase2():
+        method = request.POST.get("method", "territory")
+    else:  # Semester 1: one login per company, so every lead belongs to the person adding it
+        method = f"rep:{request.user.pk}"
     n = crm.create_leads(request, businesses, method, search=job)
     if n:
         messages.success(request, f"{n} businesses added to the CRM.")

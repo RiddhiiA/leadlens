@@ -1,6 +1,8 @@
 """Real website checks: is it reachable, on HTTPS with a valid certificate, and mobile-ready?"""
 import hashlib
+import ipaddress
 import re
+import socket
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -38,10 +40,49 @@ def classify(result):
     return WebStatus.OK
 
 
+class BlockedAddress(Exception):
+    """The URL points at a private or internal address, so we refuse to fetch it."""
+
+
+def assert_public(url):
+    """Stop the server from being used to reach its own network (SSRF protection).
+
+    Website addresses come from OpenStreetMap, which anyone can edit, so a listing could point at
+    http://127.0.0.1 or a cloud metadata address. Every address the host name resolves to must be public.
+    """
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    host = parts.hostname
+    if parts.scheme not in ("http", "https") or not host:
+        raise BlockedAddress("Only http and https web addresses are checked")
+    try:
+        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        raise requests.exceptions.ConnectionError(f"Domain not found: {host}")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global or ip.is_multicast:
+            raise BlockedAddress(f"Blocked private or internal address for {host}")
+
+
+MAX_REDIRECTS = 5
+
+
 def _fetch(url, verify):
+    """GET a page, following redirects by hand so every hop is checked by assert_public."""
     t0 = time.monotonic()
-    r = requests.get(url, timeout=settings.WEBSITE_CHECK_TIMEOUT, verify=verify, stream=True, allow_redirects=True,
-                     headers={"User-Agent": settings.HTTP_USER_AGENT.replace("LeadLens", "Mozilla/5.0 LeadLens")})
+    headers = {"User-Agent": settings.HTTP_USER_AGENT.replace("LeadLens", "Mozilla/5.0 LeadLens")}
+    for _ in range(MAX_REDIRECTS + 1):
+        assert_public(url)
+        r = requests.get(url, timeout=settings.WEBSITE_CHECK_TIMEOUT, verify=verify, stream=True,
+                         allow_redirects=False, headers=headers)
+        if r.is_redirect and r.headers.get("location"):
+            url = requests.compat.urljoin(r.url, r.headers["location"])
+            r.close()
+            continue
+        break
+    else:
+        raise requests.exceptions.TooManyRedirects("Too many redirects")
     body = b""
     for chunk in r.iter_content(65536):
         body += chunk
@@ -84,7 +125,7 @@ def check_url(url):
         res["https"] = r.url.lower().startswith("https://")
         res["ssl_valid"] = res["https"] and ssl_ok
         # If the http:// address works but doesn't redirect, see whether https:// exists at all
-    except requests.RequestException as e:
+    except (requests.RequestException, BlockedAddress) as e:
         res["error"] = str(e)[:300]
     return res
 

@@ -7,7 +7,7 @@
   <div class="stack">
     <div class="card"><h2>Business</h2>
       <dl class="facts">
-        <dt>Phone</dt><dd>{% if b.phone %}<a href="tel:{{ b.phone }}">{{ b.phone }}</a> · <a href="https://wa.me/{{ b.phone|cut:' '|cut:'+'|cut:'-' }}" target="_blank" rel="noopener">WhatsApp</a>{% else %}<span class="sub">Not listed</span>{% endif %}</dd>
+        <dt>Phone</dt><dd>{% if b.phone %}<a href="tel:{{ b.phone }}">{{ b.phone }}</a> · {% if wa_number %}<a href="https://wa.me/{{ wa_number }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}{% else %}<span class="sub">Not listed</span>{% endif %}</dd>
         <dt>Email</dt><dd>{% if b.email %}<a href="mailto:{{ b.email }}">{{ b.email }}</a>{% else %}<span class="sub">Not listed</span>{% endif %}</dd>
         <dt>Website</dt><dd>{% if b.website %}<a href="{{ b.website }}" target="_blank" rel="noopener">{{ b.website|truncatechars:40 }}</a>{% else %}<span class="sub">None</span>{% endif %}</dd>
         <dt>Address</dt><dd>{{ b.address|default:"—" }}</dd>
@@ -15,7 +15,7 @@
         {% if b.rating %}<dt>Rating</dt><dd>{{ b.rating }} ({{ b.review_count }} reviews)</dd>{% endif %}
         {% if b.lat %}<dt>Map</dt><dd><a href="https://www.openstreetmap.org/?mlat={{ b.lat }}&mlon={{ b.lng }}#map=18/{{ b.lat }}/{{ b.lng }}" target="_blank" rel="noopener">Open in map</a></dd>{% endif %}
         <dt>Source</dt><dd>{{ b.source_label }}</dd>
-        <dt>Salesperson</dt><dd>{{ lead.assigned_to|default:"Unassigned" }}</dd>
+        {% if phase2 %}<dt>Salesperson</dt><dd>{{ lead.assigned_to|default:"Unassigned" }}</dd>{% endif %}
       </dl>
     </div>
 
@@ -31,7 +31,7 @@
         </div>
         <div><button class="btn primary">Save changes</button></div>
       </form>
-      {% if request.user.is_manager %}
+      {% if phase2 and request.user.is_manager %}
       <form method="post" action="{% url 'lead_reassign' lead.pk %}" class="toolbar">{% csrf_token %}
         <label class="field" style="flex:1">Reassign to<select name="rep">{% for r in reps %}<option value="{{ r.pk }}" {% if lead.assigned_to_id == r.pk %}selected{% endif %}>{{ r.display_name }}</option>{% endfor %}</select></label>
         <button class="btn" style="align-self:flex-end">Reassign</button>
@@ -50,6 +50,30 @@
   </div>
 
   <div class="stack">
+    <div class="card" id="ai"><h2>AI assistant</h2>
+      <p class="sub" style="margin-top:-4px">{% if ai_live %}Uses Google Gemini with public details only (name, area, rating, website check). Phone and email are never sent.{% else %}AI key not set, so built-in templates are used. Add GEMINI_API_KEY to switch on Gemini.{% endif %}</p>
+      <div class="aipanel" style="margin-top:10px">
+        <h3>Website report in plain words</h3>
+        <p id="aiReport" class="sub">Explains the website check so you can say it on a call.</p>
+        <button class="btn" type="button" id="aiReportBtn">Explain website</button>
+      </div>
+      <div class="aipanel">
+        <h3>Pitch writer</h3>
+        <div class="row2">
+          <label class="field">Channel<select class="inp" id="aiChannel"><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
+          <label class="field">Tone<select class="inp" id="aiTone"><option value="friendly">Friendly</option><option value="formal">Formal</option></select></label>
+        </div>
+        <label class="field" style="margin-top:10px">Message (edit before sending)<textarea class="inp" id="aiText" rows="10" placeholder="Press Write pitch."></textarea></label>
+        <p class="sub" id="aiNote" role="status" aria-live="polite"></p>
+        <div class="toolbar" style="margin-top:8px">
+          <button class="btn primary" type="button" id="aiPitchBtn">Write pitch</button>
+          <button class="btn" type="button" id="aiCopy" disabled>Copy</button>
+          {% if wa_number %}<a class="btn" id="aiWa" href="#" target="_blank" rel="noopener" aria-disabled="true">Open in WhatsApp</a>{% endif %}
+          {% if b.email %}<a class="btn" id="aiMail" href="#" aria-disabled="true">Open in email</a>{% endif %}
+          <button class="btn" type="button" id="aiSent" disabled>Mark as sent</button>
+        </div>
+      </div>
+    </div>
     <div class="card"><h2>Log an activity</h2>
       <form method="post" action="{% url 'lead_log' lead.pk %}" class="stack" style="gap:10px">{% csrf_token %}
         <div class="row2"><label class="field">Type{{ activity_form.type }}</label><label class="field">Outcome{{ activity_form.outcome }}</label></div>
@@ -65,10 +89,44 @@
       {% empty %}<li class="sub">No activity yet.</li>{% endfor %}
       </ul>
     </div>
-    <div class="card"><h2>Assignment history</h2>
+    {% if phase2 %}<div class="card"><h2>Assignment history</h2>
       {% if assignments %}<ul class="timeline">{% for a in assignments %}<li><span class="av">{{ a.assigned_to.initials }}</span><div>{{ a.assigned_to }} <span class="sub">({{ a.get_method_display }})</span><div class="ty">by {{ a.assigned_by|default:"System" }}, {{ a.created_at|date:"d M Y, H:i" }}</div></div></li>{% endfor %}</ul>
       {% else %}<p class="sub">Never assigned.</p>{% endif %}
-    </div>
+    </div>{% endif %}
   </div>
 </div>
 {% endblock %}
+{% block scripts %}<script>
+(function(){
+  const $=id=>document.getElementById(id), text=$('aiText'), note=$('aiNote');
+  const urls={pitch:"{% url 'lead_ai_pitch' lead.pk %}",report:"{% url 'lead_ai_report' lead.pk %}",sent:"{% url 'lead_ai_sent' lead.pk %}"};
+  const waNum="{{ wa_number }}", mail="{{ b.email|escapejs }}";
+  async function post(url,data){
+    const r=await fetch(url,{method:'POST',headers:{'X-CSRFToken':csrf()},body:new URLSearchParams(data)});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||'Something went wrong. Try again.');
+    return j;
+  }
+  function busy(btn,on,label){btn.disabled=on;btn.textContent=on?'Working…':label;}
+  function refresh(){
+    const t=text.value.trim(), ch=$('aiChannel').value;
+    $('aiCopy').disabled=!t; $('aiSent').disabled=!t;
+    if($('aiWa')){$('aiWa').href=t?'https://wa.me/'+waNum+'?text='+encodeURIComponent(t):'#';$('aiWa').setAttribute('aria-disabled',!t);}
+    if($('aiMail')){let subj='',body=t;const m=t.match(/^Subject:\s*(.+)\n+/);if(m){subj=m[1];body=t.slice(m[0].length);}
+      $('aiMail').href=t?'mailto:'+mail+'?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body):'#';$('aiMail').setAttribute('aria-disabled',!t);}
+  }
+  text.addEventListener('input',refresh);
+  $('aiReportBtn').onclick=async e=>{const b=e.target;busy(b,true);
+    try{const j=await post(urls.report,{});$('aiReport').textContent=j.text;$('aiReport').classList.remove('sub');}
+    catch(err){$('aiReport').textContent=err.message;} busy(b,false,'Explain again');};
+  $('aiPitchBtn').onclick=async e=>{const b=e.target;busy(b,true);note.textContent='';
+    try{const j=await post(urls.pitch,{channel:$('aiChannel').value,tone:$('aiTone').value});text.value=j.text;
+      note.textContent=j.note||(j.source==='gemini'?'Written by Gemini. Check it before sending.':'Written from a built-in template.');}
+    catch(err){note.textContent=err.message;} busy(b,false,'Write again');refresh();};
+  $('aiCopy').onclick=async()=>{try{await navigator.clipboard.writeText(text.value);note.textContent='Copied.';}catch(e){text.select();note.textContent='Press Ctrl+C to copy.';}};
+  for(const id of ['aiWa','aiMail']){const a=$(id);if(a)a.addEventListener('click',e=>{if(!text.value.trim())e.preventDefault();});}
+  $('aiSent').onclick=async e=>{const b=e.target;busy(b,true);
+    try{const j=await post(urls.sent,{channel:$('aiChannel').value,text:text.value});note.textContent='Logged. Stage is now '+j.stage+'.';setTimeout(()=>location.reload(),900);}
+    catch(err){note.textContent=err.message;busy(b,false,'Mark as sent');}};
+})();
+</script>{% endblock %}

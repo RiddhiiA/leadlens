@@ -1,3 +1,4 @@
+from django.conf import settings
 import csv
 import json
 from datetime import datetime, time
@@ -10,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import User, audit
-from accounts.permissions import manager_required, org_required
+from accounts.permissions import manager_required, org_required, phase2, phase2_required
 from prospecting.categories import CATEGORIES
 
 from . import services
@@ -33,7 +34,7 @@ def dashboard(request):
     max_stage = max([n for _, n in stage_rows] + [1])
     overdue = open_.filter(follow_up_at__lt=now).order_by("follow_up_at")
     team = []
-    if request.user.is_manager:
+    if request.user.is_manager and phase2():
         for rep in services.executives(request.user.organization):
             mine = Lead.objects.filter(assigned_to=rep, organization=request.user.organization)
             w, l = mine.filter(stage=Stage.WON).count(), mine.filter(stage=Stage.LOST).count()
@@ -93,11 +94,21 @@ def lead_detail(request, pk):
                "follow_up": timezone.localtime(lead.follow_up_at).date() if lead.follow_up_at else None}
     return render(request, "crm/lead_detail.html", {
         "lead": lead, "b": lead.business, "update_form": LeadUpdateForm(initial=initial), "activity_form": ActivityForm(),
-        "activities": lead.activities.select_related("user")[:100],
+        # Semester 1 has one login, so assignment entries would only say "assigned to yourself"
+        "activities": (lead.activities if phase2() else lead.activities.exclude(type="assign")).select_related("user")[:100],
         "assignments": lead.assignments.select_related("assigned_to", "assigned_by"),
         "web_checks": lead.business.web_checks.all()[:5], "reps": services.executives(request.user.organization),
         "category_name": CATEGORIES.get(lead.business.category, {}).get("name", ""),
+        "wa_number": _wa_number(lead.business.phone), "ai_live": bool(settings.GEMINI_API_KEY),
     })
+
+
+def _wa_number(phone):
+    """Digits for a wa.me link. Indian 10-digit numbers get the 91 country code."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit()).lstrip("0")
+    if len(digits) == 10:
+        digits = "91" + digits
+    return digits if len(digits) >= 11 else ""
 
 
 @org_required
@@ -133,6 +144,7 @@ def lead_log(request, pk):
     return redirect("lead_detail", pk=pk)
 
 
+@phase2_required
 @manager_required
 @require_POST
 def lead_reassign(request, pk):
@@ -144,6 +156,7 @@ def lead_reassign(request, pk):
     return redirect("lead_detail", pk=pk)
 
 
+@phase2_required
 @manager_required
 @require_POST
 def bulk_reassign(request):
@@ -157,6 +170,7 @@ def bulk_reassign(request):
     return redirect(request.POST.get("next") or "lead_list")
 
 
+@phase2_required
 @org_required
 def pipeline(request):
     leads = _leads(request)
@@ -167,6 +181,7 @@ def pipeline(request):
     return render(request, "crm/pipeline.html", {"cols": cols})
 
 
+@phase2_required
 @org_required
 @require_POST
 def pipeline_move(request):
@@ -177,3 +192,32 @@ def pipeline_move(request):
         return JsonResponse({"ok": False, "error": "Unknown stage"}, status=400)
     services.set_stage(lead, stage, request.user, request)
     return JsonResponse({"ok": True, "message": f"{lead.business.name} moved to {Stage(stage).label}"})
+
+
+# ------------------------------------------------------------------ AI helpers (Semester 1)
+@org_required
+@require_POST
+def lead_ai(request, pk, kind):
+    """Generate an AI pitch or plain-language website report for a lead. Returns JSON."""
+    from . import ai
+    lead = get_object_or_404(_leads(request), pk=pk)
+    sender = request.user.get_full_name() or request.user.username
+    out = ai.generate(kind, lead, channel=request.POST.get("channel", "whatsapp"),
+                      tone=request.POST.get("tone", "friendly"),
+                      agency=request.user.organization.name, sender=sender)
+    return JsonResponse(out)
+
+
+@org_required
+@require_POST
+def lead_ai_sent(request, pk):
+    """The salesperson sent the pitch: log it, which moves a New lead to Contacted."""
+    lead = get_object_or_404(_leads(request), pk=pk)
+    channel = request.POST.get("channel", "whatsapp")
+    channel = channel if channel in ("whatsapp", "email") else "whatsapp"
+    text = (request.POST.get("text") or "").strip()[:2000]
+    if not text:
+        return JsonResponse({"ok": False, "error": "The message is empty."}, status=400)
+    services.log_activity(lead, channel, f"AI pitch sent:\n{text}", request.user)
+    lead.refresh_from_db()
+    return JsonResponse({"ok": True, "stage": lead.get_stage_display()})

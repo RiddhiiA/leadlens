@@ -31,11 +31,11 @@
 <form method="post" action="{% url 'add_to_crm' job.pk %}">{% csrf_token %}
   <input type="hidden" name="gap" value="{{ gap }}"><input type="hidden" name="phone" value="{{ phone }}">
   <div class="toolbar" style="margin-top:0"><span class="grow"></span><span class="sub" id="selCount">0 selected</span>
-    <select class="inp" name="method" aria-label="Assignment method">
+    {% if phase2 %}    <select class="inp" name="method" aria-label="Assignment method">
       <option value="territory" selected>Assign by territory</option><option value="roundrobin">Assign round-robin</option>
       <option value="load">Assign to lowest workload</option><option value="none">Leave unassigned</option>
       {% for r in reps %}<option value="rep:{{ r.pk }}">Assign to {{ r.display_name }}</option>{% endfor %}
-    </select>
+    </select>{% endif %}
     <button class="btn primary" id="addBtn" disabled>Add to CRM</button>
   </div>
   <div class="tablewrap"><table><thead><tr><th><input type="checkbox" id="selAll" aria-label="Select all"></th><th>Business</th><th>Area</th><th>Phone</th><th>Website</th><th>Rating</th><th>Source</th></tr></thead><tbody>

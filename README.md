@@ -1,20 +1,30 @@
-# LeadLens — Semester 1 (working build)
+# LeadLens
 
-LeadLens finds local businesses that have no website or a weak one, and gives a small agency's sales team a CRM to turn them into clients.
+**Bring hidden clients into focus.** LeadLens finds local businesses that have no website, or a weak one, and helps a web agency contact them and track them through to a sale.
 
-This is the real Django version of the Sem 1 prototype: real accounts and company workspaces, real OpenStreetMap searches, real website checks, and a database that keeps every event with a timestamp.
+MCA capstone project by Riddhi Agrawal, TIMSCDR (2026–2028). Guide: Sonu Gupta.
 
-## What works
+## Semester 1 build (this version)
 
-- **Company workspaces.** Sign up creates a company and makes you its Admin. Admins add Managers and Executives from Team & territories.
-- **Roles enforced on the server.** Executives only see and edit their own leads. Only Managers and Admins can search, reassign, or change territories. Every query is scoped to the user's company, so one company can never see another's data (covered by tests).
-- **Find leads.** Pick a business type and type any Indian city. LeadLens finds the city on OpenStreetMap, splits it into a 5×6 grid, searches each area with the Overpass API, merges duplicates (same phone, same OSM id, or same name within 150 m), and saves the businesses. The grid updates live while it runs.
-- **Website checks.** Every business website is actually fetched: reachable or not, HTTPS with a valid certificate, mobile viewport tag, response time and page size. Each check is stored, so re-checking builds a history.
-- **Add to CRM** with four assignment methods: by territory, round-robin, lowest workload, or a specific person.
-- **Leads, lead page and pipeline.** Filter and search leads, export to CSV, bulk reassign. On a lead: change stage, value and follow-up; log calls, WhatsApp, emails, meetings and notes with an outcome. The first real contact automatically moves a lead from New to Contacted and records the time. Drag cards on the Kanban board to change stage.
-- **Dashboard** with open leads, win rate, pipeline value, overdue follow-ups, and per-person performance including average time to first contact.
-- **Audit log** (Admin) of sign-ins, searches, assignments, stage changes and exports, with IP addresses.
-- **Optional Google Places** as a second source when you add an API key.
+The app runs in **Semester 1 mode** by default (`LEADLENS_PHASE=1`): one login per company, simple screens, and two AI helpers.
+
+- **Sign up and log in.** Sign up creates your company workspace. Each company only ever sees its own data.
+- **Find leads.** Pick a business type and type any Indian city. LeadLens finds the city on OpenStreetMap (Nominatim, with Photon and a built-in city list as fallbacks), splits it into a 5×6 grid, searches each area with the Overpass API, merges duplicates (same phone, same OSM id, or same name within 150 m), and shows the businesses live as they arrive.
+- **Website checks.** Every website listed is really fetched: does it open, is HTTPS valid, is it mobile-friendly, how fast is it. Result labels: No website, Down, Not secure, Not mobile-friendly, OK.
+- **Leads.** Add businesses to your lead list, filter and search them, export CSV. On a lead: change stage, value and follow-up date; log calls, WhatsApp, emails and meetings. The first contact moves a lead from New to Contacted automatically.
+- **AI pitch writer.** On any lead, choose WhatsApp or Email and Friendly or Formal, press *Write pitch*, edit the text, then *Copy*, *Open in WhatsApp* (wa.me link with the message filled in) or *Open in email*. *Mark as sent* logs it on the timeline.
+- **AI website report.** *Explain website* turns the technical check into two or three plain sentences a salesperson can say on a call.
+- **Dashboard** with open leads, win rate, pipeline value and overdue follow-ups.
+
+### How the AI works
+
+`crm/ai.py` builds a prompt from **public details only** (business name, type, area, Google rating, website address and our check result) and sends it to the Google Gemini API. Phone numbers and emails are never sent. If no `GEMINI_API_KEY` is set, or the API fails, the same buttons use built-in templates, so the demo always works.
+
+Get a free key at https://aistudio.google.com/apikey and put it in `.env` (locally) or in Render's environment settings (online). Never commit it.
+
+### Semester 2 features are already in the code, switched off
+
+Team roles (Admin, Manager, Salesperson), territories and the four assignment methods, Kanban pipeline, reassigning and the audit log are built but hidden. Set `LEADLENS_PHASE=2` to turn them on. While the phase is 1 those pages return "not found" and their links and controls are hidden.
 
 ## Run it on your laptop
 
@@ -22,18 +32,36 @@ This is the real Django version of the Sem 1 prototype: real accounts and compan
 python -m venv venv
 source venv/bin/activate            # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env                # then edit HTTP_USER_AGENT with your email
+cp .env.example .env                # Windows: copy .env.example .env  — then add your email and Gemini key
 python manage.py migrate
-python manage.py seed_demo          # optional: PixelCraft Studio demo company
-python manage.py createsuperuser    # optional: for /admin
 python manage.py runserver
 ```
 
-Open http://127.0.0.1:8000. Demo logins (password `leadlens123`): `anjali` (Admin), `rohan` (Manager), `priya` (Executive).
+Open http://127.0.0.1:8000 and sign up.
 
-**Real data vs demo data.** With `SEARCH_PROVIDER=osm` searches hit the real OpenStreetMap servers; a full city takes 1 to 3 minutes because Nominatim allows one request per second. For a classroom demo with no internet, set `SEARCH_PROVIDER=demo`.
+**Real data vs demo data.** With `SEARCH_PROVIDER=osm` searches use the real OpenStreetMap servers; a full city takes 1 to 3 minutes. For a classroom demo with no internet, set `SEARCH_PROVIDER=demo`.
 
-Run the tests: `python manage.py test tests`
+Run the tests (50 tests): `SEARCH_PROVIDER=demo python manage.py test tests`
+
+## Put it online free (Render)
+
+`render.yaml` describes a free web service plus a free PostgreSQL database.
+
+1. Push this folder to a GitHub repository (`.env` and `db.sqlite3` are ignored, so no secrets or local data go up).
+2. On https://render.com sign in with GitHub, then **New → Blueprint**, pick the repository, and press **Apply**. When asked for `GEMINI_API_KEY`, paste your key (or leave it empty for templates).
+3. After the build finishes, the app is live at `https://leadlens-xxxx.onrender.com`. Sign up there.
+
+Free-plan limits to know before a demo:
+- The app sleeps after 15 minutes without visitors; the first visit after that takes about a minute. Open it a few minutes before presenting.
+- Render's free PostgreSQL expires 30 days after it is created (you can delete it and create a new one, or point `DATABASE_URL` at another free Postgres such as Neon).
+- A search stops if the app goes to sleep in the middle of it; keep the page open while it runs.
+
+## Safety measures already in place
+
+- Every query is scoped to the user's company (covered by tests).
+- The website checker refuses private and internal addresses, including after redirects, so a public server cannot be tricked into reading its own network.
+- `DJANGO_DEBUG=False` online, secure cookies, a generated secret key, and the app refuses to start in production with the development key.
+- OpenStreetMap usage policy: one request per second and a real contact email in `HTTP_USER_AGENT`. Keep "© OpenStreetMap contributors" visible.
 
 ## Project structure
 
@@ -42,56 +70,25 @@ accounts/      Organization, User (roles), Territory, AuditLog, sign-up, team pa
 prospecting/   Business, WebsiteCheck, SearchJob
   services/providers.py      OpenStreetMap, Google Places, demo data sources
   services/dedupe.py         duplicate detection and merging
-  services/website_check.py  real HTTP/SSL/mobile checks
+  services/website_check.py  real HTTP/SSL/mobile checks with private-address guard
   services/runner.py         the grid search job
 crm/           Lead, Activity, Assignment
+  ai.py                      AI pitch writer and website report (Gemini + templates)
   services.py                assignment methods and lead lifecycle rules
-templates/     server-rendered pages (same design as the prototype)
-tests/         isolation, assignment, lifecycle, search flow, page tests
-deploy/        systemd, nginx and cron files for a Linux server
+templates/     server-rendered pages
+tests/         isolation, assignment, lifecycle, search, AI, Semester 1 mode, SSRF guard
+deploy/        systemd, nginx and cron files for a Linux server (optional)
+build.sh, render.yaml        free hosting on Render
 ```
 
-## Deploying (so you start collecting real data)
-
-Any Ubuntu VPS works; Oracle Cloud's Always Free tier is enough.
-
-```bash
-sudo apt install python3-venv postgresql nginx certbot python3-certbot-nginx
-sudo -u postgres createuser leadlens -P && sudo -u postgres createdb leadlens -O leadlens
-git clone <your repo> ~/leadlens && cd ~/leadlens
-python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
-cp .env.example .env    # set DEBUG=False, SECRET_KEY, ALLOWED_HOSTS, POSTGRES_*, SEARCH_RUNNER=worker
-./venv/bin/python manage.py migrate && ./venv/bin/python manage.py collectstatic --noinput
-sudo cp deploy/*.service /etc/systemd/system/ && sudo systemctl enable --now leadlens-web leadlens-worker
-sudo cp deploy/nginx-leadlens.conf /etc/nginx/sites-available/leadlens
-sudo ln -s /etc/nginx/sites-available/leadlens /etc/nginx/sites-enabled/ && sudo systemctl reload nginx
-sudo certbot --nginx -d leadlens.yourdomain.in
-```
-
-Add the weekly website re-check from `deploy/crontab.txt`.
-
-## Data captured for the Sem 3 paper
-
-Every table that matters keeps timestamps rather than just the current state:
+## Data captured for the Semester 3 paper
 
 | Table | What it lets you study |
 |---|---|
 | `crm_lead` | `created_at`, `first_contact_at`, `closed_at`, final stage, value, lost reason |
-| `crm_activity` | every call/message/meeting with outcome; every stage change with from/to |
-| `crm_assignment` | which method assigned each lead, so methods can be compared |
+| `crm_activity` | every call/message/meeting with outcome; every stage change |
+| `crm_assignment` | which method assigned each lead (Semester 2) |
 | `prospecting_websitecheck` | website quality over time (HTTPS, mobile, speed) |
 | `prospecting_searchjob` | raw vs merged counts per search, per city and category |
-| `accounts_auditlog` | usage patterns, and the base for Sem 2 security features |
 
-Example research question: *does the speed of first contact and the type of website gap predict whether a local business becomes a client?*
-
-## Semester 2 plan (hooks already in place)
-
-- Win-probability model (scikit-learn) trained on `crm_lead` + `crm_activity` + `prospecting_websitecheck`.
-- Digital presence score from website checks plus PageSpeed Insights.
-- AI pitch writer using an LLM API with the lead's details.
-- Two-factor sign-in, login rate limiting, field encryption for phone numbers, and audit-log anomaly alerts.
-
-## Before real users sign up
-
-Add a privacy policy page, keep the OpenStreetMap attribution ("© OpenStreetMap contributors") visible, and follow the Nominatim and Overpass usage policies (one request per second, real contact in `HTTP_USER_AGENT`). Respect India's DPDP Act when contacting businesses.
+Respect India's DPDP Act when contacting businesses.

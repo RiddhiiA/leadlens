@@ -18,7 +18,7 @@
       {% endfor %}
     </nav>
     <div class="who">
-      <div class="who-card"><span class="av">{{ request.user.initials }}</span><div>{{ request.user.display_name }}<div class="role">{{ request.user.get_role_display }}</div></div></div>
+      <div class="who-card"><span class="av">{{ request.user.initials }}</span><div>{{ request.user.display_name }}{% if phase2 %}<div class="role">{{ request.user.get_role_display }}</div>{% endif %}</div></div>
       <span class="sub">Business data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></span>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn sm" type="submit">Sign out</button></form>
     </div>

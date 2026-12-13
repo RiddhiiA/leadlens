@@ -6,7 +6,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import AddMemberForm, SignupForm
 from .models import AuditLog, Territory, User, audit
-from .permissions import admin_required, manager_required, org_required
+from .permissions import admin_required, manager_required, org_required, phase2_required
 
 
 class AuditedLoginView(LoginView):
@@ -31,6 +31,7 @@ def signup(request):
     return render(request, "accounts/signup.html", {"form": form})
 
 
+@phase2_required
 @org_required
 def team(request):
     org = request.user.organization
@@ -46,6 +47,7 @@ def team(request):
     })
 
 
+@phase2_required
 @admin_required
 @require_POST
 def add_member(request):
@@ -64,6 +66,7 @@ def add_member(request):
     return redirect("team")
 
 
+@phase2_required
 @manager_required
 @require_POST
 def set_territory_owner(request, pk):
@@ -79,6 +82,7 @@ def set_territory_owner(request, pk):
     return redirect(f"/team/?city={t.city}")
 
 
+@phase2_required
 @admin_required
 def audit_log(request):
     logs = AuditLog.objects.filter(organization=request.user.organization).select_related("user")[:300]

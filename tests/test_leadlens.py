@@ -1,4 +1,5 @@
 import json
+from unittest import mock
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -23,6 +24,7 @@ def make_biz(org, name="Smile Dental", locality="Andheri", **kw):
     return Business.objects.create(organization=org, name=name, category="dental", city="Mumbai", locality=locality, **kw)
 
 
+@override_settings(LEADLENS_PHASE=2)  # these tests cover the full (Semester 2) app
 class Base(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="PixelCraft")
@@ -411,3 +413,113 @@ class SearchAreaTests(Base):
         page = self.client.get(reverse("search_job", args=[job.pk])).content.decode()
         self.assertIn("Searched: <b>Thakur Complex, Kandivali East</b>", page)
         self.assertIn("openstreetmap.org/?minlon=", page)
+
+
+# ---------------------------------------------------------------- Semester 1 mode
+@override_settings(LEADLENS_PHASE=1, GEMINI_API_KEY="")
+class Semester1Tests(Base):
+    def test_sem2_pages_are_hidden(self):
+        self.client.force_login(self.admin)
+        for name in ("team", "audit_log", "pipeline"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 404, name)
+        lead = self.lead()
+        r = self.client.post(reverse("lead_reassign", args=[lead.pk]), {"rep": self.priya.pk})
+        self.assertEqual(r.status_code, 404)
+
+    def test_menu_has_no_sem2_items(self):
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse("dashboard")).content.decode()
+        self.assertNotIn("/pipeline/", html)
+        self.assertNotIn("/team/", html)
+        self.assertIn("/leads/", html)
+
+    def test_lead_page_shows_ai_card_not_reassign(self):
+        self.client.force_login(self.admin)
+        lead = self.lead(rep=self.admin, phone="98200 12345")
+        html = self.client.get(reverse("lead_detail", args=[lead.pk])).content.decode()
+        self.assertIn("AI assistant", html)
+        self.assertIn("https://wa.me/919820012345", html)
+        self.assertNotIn("Reassign", html)
+        self.assertNotIn("Assignment history", html)
+
+
+@override_settings(LEADLENS_PHASE=1, GEMINI_API_KEY="")
+class AITests(Base):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+        self.l = self.lead(rep=self.admin, phone="9820012345", email="dr@smile.in", rating=4.6, review_count=212)
+
+    def test_template_pitch_without_key(self):
+        r = self.client.post(reverse("lead_ai_pitch", args=[self.l.pk]), {"channel": "whatsapp", "tone": "friendly"})
+        j = r.json()
+        self.assertEqual(j["source"], "template")
+        self.assertIn("Smile Dental", j["text"])
+        self.assertIn("PixelCraft", j["text"])
+
+    def test_email_pitch_has_subject(self):
+        r = self.client.post(reverse("lead_ai_pitch", args=[self.l.pk]), {"channel": "email", "tone": "formal"})
+        self.assertTrue(r.json()["text"].startswith("Subject:"))
+
+    def test_report_mentions_no_website(self):
+        Business.objects.filter(pk=self.l.business_id).update(web_status=WebStatus.NONE)
+        r = self.client.post(reverse("lead_ai_report", args=[self.l.pk]))
+        self.assertIn("no website", r.json()["text"])
+
+    @override_settings(GEMINI_API_KEY="test-key")
+    def test_gemini_used_and_prompt_has_no_contact_details(self):
+        fake = mock.Mock(status_code=200)
+        fake.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Hi from Gemini"}]}}]}
+        fake.raise_for_status.return_value = None
+        with mock.patch("crm.ai.requests.post", return_value=fake) as post:
+            j = self.client.post(reverse("lead_ai_pitch", args=[self.l.pk]), {"channel": "whatsapp"}).json()
+        self.assertEqual(j, {"text": "Hi from Gemini", "source": "gemini"})
+        prompt = json.dumps(post.call_args.kwargs["json"])
+        self.assertIn("Smile Dental", prompt)
+        self.assertNotIn("9820012345", prompt)
+        self.assertNotIn("dr@smile.in", prompt)
+
+    @override_settings(GEMINI_API_KEY="test-key")
+    def test_gemini_failure_falls_back_to_template(self):
+        with mock.patch("crm.ai.requests.post", side_effect=OSError("network down")):
+            j = self.client.post(reverse("lead_ai_pitch", args=[self.l.pk])).json()
+        self.assertEqual(j["source"], "template")
+        self.assertIn("note", j)
+
+    def test_mark_sent_logs_and_moves_to_contacted(self):
+        r = self.client.post(reverse("lead_ai_sent", args=[self.l.pk]), {"channel": "whatsapp", "text": "Hello"})
+        self.assertEqual(r.json()["ok"], True)
+        self.l.refresh_from_db()
+        self.assertEqual(self.l.stage, Stage.CONTACTED)
+        self.assertIsNotNone(self.l.first_contact_at)
+        self.assertTrue(self.l.activities.filter(type="whatsapp").exists())
+
+    def test_other_company_cannot_use_ai_on_lead(self):
+        self.client.force_login(self.outsider)
+        r = self.client.post(reverse("lead_ai_pitch", args=[self.l.pk]))
+        self.assertEqual(r.status_code, 404)
+
+    def test_ai_needs_post(self):
+        self.assertEqual(self.client.get(reverse("lead_ai_pitch", args=[self.l.pk])).status_code, 405)
+
+
+class SSRFGuardTests(TestCase):
+    def test_private_and_loopback_addresses_are_refused(self):
+        from prospecting.services.website_check import check_url
+        for url in ("http://127.0.0.1/", "http://localhost:8000/", "http://169.254.169.254/latest/meta-data/",
+                    "http://10.0.0.5/", "http://[::1]/"):
+            with mock.patch("prospecting.services.website_check.requests.get") as get:
+                res = check_url(url)
+            get.assert_not_called()
+            self.assertFalse(res["reachable"], url)
+            self.assertIn("Blocked", res["error"], url)
+
+    def test_redirect_to_private_address_is_refused(self):
+        from prospecting.services import website_check as wc
+        hop = mock.Mock(is_redirect=True, headers={"location": "http://127.0.0.1/admin"}, url="http://good.example.com/")
+        public = [(2, 1, 6, "", ("93.184.216.34", 80))]
+        with mock.patch.object(wc.socket, "getaddrinfo", side_effect=lambda h, *a, **k: public if h == "good.example.com" else [(2, 1, 6, "", ("127.0.0.1", 80))]), \
+             mock.patch.object(wc.requests, "get", return_value=hop) as get:
+            res = wc.check_url("http://good.example.com/")
+        self.assertEqual(get.call_count, 1)
+        self.assertIn("Blocked", res["error"])

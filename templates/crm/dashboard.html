@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% load ll %}{% block title %}Dashboard{% endblock %}
-{% block heading %}{% if request.user.is_manager %}Team dashboard{% else %}My dashboard{% endif %}{% endblock %}
-{% block sub %}{% if request.user.is_manager %}How the whole team is doing today.{% else %}Your leads and what needs doing today.{% endif %}{% endblock %}
+{% block heading %}{% if not phase2 %}Dashboard{% elif request.user.is_manager %}Team dashboard{% else %}My dashboard{% endif %}{% endblock %}
+{% block sub %}{% if not phase2 %}Your leads and what needs doing today.{% elif request.user.is_manager %}How the whole team is doing today.{% else %}Your leads and what needs doing today.{% endif %}{% endblock %}
 {% block content %}
 <div class="kpis">
   <div class="kpi"><div class="n">{{ open_count }}</div><div class="l">Open leads</div></div>
@@ -10,7 +10,7 @@
   <div class="kpi"><div class="n" {% if overdue_count %}style="color:var(--bad)"{% endif %}>{{ overdue_count }}</div><div class="l">Overdue follow-ups</div></div>
 </div>
 <div class="grid2">
-  {% if team %}<div class="card wide"><h2>Team performance</h2><div class="tablewrap" style="border:0"><table>
+  {% if phase2 and team %}<div class="card wide"><h2>Team performance</h2><div class="tablewrap" style="border:0"><table>
     <thead><tr><th>Salesperson</th><th>Open</th><th>Won</th><th>Win rate</th><th>Avg first contact</th></tr></thead><tbody>
     {% for t in team %}<tr><td><span class="av">{{ t.rep.initials }}</span> {{ t.rep.display_name }}</td><td>{{ t.open }}</td><td>{{ t.won }}</td><td>{{ t.rate }}%</td><td>{{ t.avg_fc|hours }}</td></tr>
     {% empty %}<tr><td colspan="5" class="sub">Add executives on the Team page to see their numbers.</td></tr>{% endfor %}
@@ -20,11 +20,11 @@
   </div></div>
   <div class="card"><h2>Overdue follow-ups</h2>
     {% if overdue %}<div class="stack" style="gap:8px">{% for l in overdue %}
-      <a class="linkrow" href="{% url 'lead_detail' l.pk %}"><span>{{ l.business.name }}<span class="sub"> · {{ l.assigned_to|default:"Unassigned" }}</span></span><span class="overdue">{{ l.follow_up_at|ago }}</span></a>{% endfor %}</div>
+      <a class="linkrow" href="{% url 'lead_detail' l.pk %}"><span>{{ l.business.name }}{% if phase2 %}<span class="sub"> · {{ l.assigned_to|default:"Unassigned" }}</span>{% endif %}</span><span class="overdue">{{ l.follow_up_at|ago }}</span></a>{% endfor %}</div>
     {% else %}<p class="sub">Nothing overdue. Nice.</p>{% endif %}
   </div>
   <div class="card"><h2>Due today</h2>
-    {% if due_today %}<div class="stack" style="gap:8px">{% for l in due_today %}<a class="linkrow" href="{% url 'lead_detail' l.pk %}"><span>{{ l.business.name }}</span><span class="sub">{{ l.assigned_to|default:"Unassigned" }}</span></a>{% endfor %}</div>
+    {% if due_today %}<div class="stack" style="gap:8px">{% for l in due_today %}<a class="linkrow" href="{% url 'lead_detail' l.pk %}"><span>{{ l.business.name }}</span>{% if phase2 %}<span class="sub">{{ l.assigned_to|default:"Unassigned" }}</span>{% endif %}</a>{% endfor %}</div>
     {% else %}<p class="sub">No follow-ups scheduled for today.</p>{% endif %}
   </div>
 </div>

@@ -22,10 +22,19 @@ if _env_file.exists():
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me")
+DEV_SECRET_KEY = "dev-only-insecure-key-change-me"
+SECRET_KEY = env("DJANGO_SECRET_KEY", DEV_SECRET_KEY)
 DEBUG = env_bool("DJANGO_DEBUG", True)
 ALLOWED_HOSTS = [h.strip() for h in env("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in env("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+# Render.com sets this automatically, e.g. "leadlens.onrender.com"
+RENDER_HOST = env("RENDER_EXTERNAL_HOSTNAME")
+if RENDER_HOST:
+    ALLOWED_HOSTS.append(RENDER_HOST)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_HOST}")
+if not DEBUG and SECRET_KEY == DEV_SECRET_KEY:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY before running with DJANGO_DEBUG=False.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -71,8 +80,23 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "leadlens.wsgi.application"
 
-# Database: SQLite for local dev, PostgreSQL in production via env vars
-if env("POSTGRES_DB"):
+# Database: SQLite for local dev, PostgreSQL in production.
+# DATABASE_URL (postgres://user:pass@host:port/name) is what Render and most hosts provide.
+if env("DATABASE_URL"):
+    from urllib.parse import urlparse, unquote
+    _u = urlparse(env("DATABASE_URL"))
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _u.path.lstrip("/"),
+            "USER": unquote(_u.username or ""),
+            "PASSWORD": unquote(_u.password or ""),
+            "HOST": _u.hostname or "",
+            "PORT": str(_u.port or 5432),
+            "CONN_MAX_AGE": 60,
+        }
+    }
+elif env("POSTGRES_DB"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -124,6 +148,17 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # ---- LeadLens settings ----
+# Which semester's feature set is switched on.
+# 1 = Semester 1: one login per company, core search, website checks, leads and basic AI.
+# 2 = Semester 2: adds team roles, territories, assignment methods, pipeline board and audit log.
+LEADLENS_PHASE = int(env("LEADLENS_PHASE", 1))
+
+# AI features (Semester 1). Get a free key at https://aistudio.google.com/apikey
+# Without a key, LeadLens writes the pitch and report from built-in templates, so demos still work offline.
+GEMINI_API_KEY = env("GEMINI_API_KEY", "")
+GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.5-flash")
+AI_TIMEOUT = int(env("AI_TIMEOUT", 25))
+
 # "osm"  = real OpenStreetMap (Nominatim + Overpass), free, no key
 # "demo" = generated businesses, for offline development and demos
 SEARCH_PROVIDER = env("SEARCH_PROVIDER", "osm")
