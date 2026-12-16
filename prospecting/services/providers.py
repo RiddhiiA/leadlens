@@ -51,6 +51,16 @@ def _reason(r):
     return f"HTTP {r.status_code}: {text[:160] or 'empty reply'}"
 
 
+def first_phone(*values):
+    """The first phone number from OSM tags, which often hold several: "022 2345 6789, 98200 12345 / ..."."""
+    for v in values:
+        if v:
+            first = re.split(r"[;,/]|\bor\b", v)[0].strip()
+            if first:
+                return first
+    return ""
+
+
 class ProviderError(Exception):
     pass
 
@@ -250,7 +260,7 @@ class OSMProvider:
                                      a.get("city") or a.get("town"), a.get("postcode")] if x)
         return empty_place(
             name=name.strip(), lat=float(row["lat"]), lng=float(row["lon"]),
-            phone=(t.get("phone") or t.get("contact:phone") or t.get("mobile") or t.get("contact:mobile") or "").split(";")[0].strip(),
+            phone=first_phone(t.get("phone"), t.get("contact:phone"), t.get("mobile"), t.get("contact:mobile")),
             website=(t.get("website") or t.get("contact:website") or t.get("url") or "").split(";")[0].strip(),
             email=(t.get("email") or t.get("contact:email") or "").split(";")[0].strip(),
             address=addr, locality=a.get("suburb") or a.get("neighbourhood") or "",
@@ -272,7 +282,7 @@ class OSMProvider:
                                      t.get("addr:city"), t.get("addr:postcode")] if x)
         return empty_place(
             name=name.strip(), lat=lat, lng=lng,
-            phone=(t.get("phone") or t.get("contact:phone") or t.get("mobile") or t.get("contact:mobile") or "").split(";")[0].strip(),
+            phone=first_phone(t.get("phone"), t.get("contact:phone"), t.get("mobile"), t.get("contact:mobile")),
             website=(t.get("website") or t.get("contact:website") or t.get("url") or "").split(";")[0].strip(),
             email=(t.get("email") or t.get("contact:email") or "").split(";")[0].strip(),
             address=addr, locality=t.get("addr:suburb", ""),

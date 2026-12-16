@@ -4,7 +4,7 @@ import threading
 import traceback
 
 from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import close_old_connections as _close_old_connections, connection, transaction
 from django.utils import timezone
 
 from ..models import Business, SearchJob, SearchResult
@@ -14,6 +14,17 @@ from .providers import DemoProvider, ProviderError, get_providers
 from .website_check import check_many
 
 log = logging.getLogger("prospecting")
+
+
+
+def close_old_connections():
+    """Tidy stale database connections in a background thread.
+
+    Skipped inside a transaction (as in tests that run the search synchronously): there Django
+    would close the open test connection, which PostgreSQL then reports as "connection is closed".
+    """
+    if not connection.in_atomic_block:
+        _close_old_connections()
 
 
 def make_grid(bbox, rows, cols):

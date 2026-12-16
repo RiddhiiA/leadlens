@@ -573,3 +573,19 @@ class NominatimFallbackTests(TestCase):
         self.assertEqual(out[0]["website"], "http://brightsmile.in")
         self.assertEqual(out[0]["locality"], "Andheri")
         self.assertEqual(out[0]["osm_id"], "n42")
+
+
+class LongValueTests(Base):
+    def test_first_phone_only(self):
+        from prospecting.services.providers import first_phone
+        self.assertEqual(first_phone("+91 22 2345 6789, +91 98200 12345 / 98200 54321"), "+91 22 2345 6789")
+        self.assertEqual(first_phone("", "022-2345 6789;022-2345 0000"), "022-2345 6789")
+        self.assertEqual(first_phone(None, None), "")
+
+    def test_over_long_values_are_trimmed_not_rejected(self):
+        b = Business.objects.create(organization=self.org, name="N" * 400, category="dental", city="Mumbai",
+                                    phone="9" * 150, osm_id="n" + "1" * 80)
+        b.refresh_from_db()
+        self.assertEqual(len(b.name), 255)
+        self.assertEqual(len(b.phone), 80)
+        self.assertEqual(len(b.osm_id), 40)

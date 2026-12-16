@@ -25,7 +25,7 @@ class Business(models.Model):
     city = models.CharField(max_length=80)
     locality = models.CharField(max_length=120, blank=True)
     address = models.CharField(max_length=500, blank=True)
-    phone = models.CharField(max_length=40, blank=True)
+    phone = models.CharField(max_length=80, blank=True)
     email = models.EmailField(blank=True)
     website = models.URLField(max_length=500, blank=True)
     lat = models.FloatField(null=True, blank=True)
@@ -145,3 +145,25 @@ class SearchResult(models.Model):
 
     class Meta:
         unique_together = ("job", "business")
+
+
+# ------------------------------------------------------------------ length safety net
+from django.db.models.signals import pre_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver(pre_save)
+def trim_long_text(sender, instance, **kwargs):
+    """Trim text that is longer than its column before saving.
+
+    OpenStreetMap is edited by volunteers, so a name, address or phone field can be unusually long.
+    PostgreSQL rejects such a value and the whole search would stop; SQLite (used on a laptop)
+    silently accepts it, which is why this only showed up online. Trimming keeps the search going.
+    """
+    if sender._meta.app_label not in ("prospecting", "crm", "accounts"):
+        return
+    for f in sender._meta.concrete_fields:
+        if isinstance(f, models.CharField) and f.max_length and not f.choices:
+            v = getattr(instance, f.attname)
+            if isinstance(v, str) and len(v) > f.max_length:
+                setattr(instance, f.attname, v[: f.max_length])
